@@ -407,8 +407,39 @@ async function pickBackground() {
 }
 
 /* ---------- 전체화면 ----------
-   브라우저 주소창과 상태 표시줄을 숨깁니다. 태블릿 설치 앱은 처음부터 전체화면이라 주로 교실 PC·전자칠판에서 씁니다. */
+   브라우저 주소창과 상태 표시줄을 숨깁니다.
+   태블릿 설치 앱은 설정(display: fullscreen)만으로는 아래에서 쓸어 올린 뒤 화면이 줄어든 채 위에 흰 줄이 남습니다.
+   그래서 설치 앱에서는 페이지 전체화면(requestFullscreen)에 들어가 둡니다. 이 요청은 화면을 누른 직후에만 되므로,
+   전체화면이 아니면 다음에 펜·손가락·마우스를 뗄 때 다시 요청합니다. 페이지 전체화면에 들어가면 display-mode도
+   fullscreen이 되므로, 설치 앱인지는 앱을 열 때 한 번만 판단합니다. */
 function isFullscreen() { return !!document.fullscreenElement; }
+
+const INSTALLED_APP =
+  (window.matchMedia('(display-mode: fullscreen)').matches || window.matchMedia('(display-mode: standalone)').matches) &&
+  window.matchMedia('(any-pointer: coarse)').matches;   // 터치 화면(태블릿)에서만. PC 크롬의 F11 전체화면은 빼냅니다
+
+let askingFullscreen = false;
+async function fillScreen() {
+  if (isFullscreen() || askingFullscreen || !document.documentElement.requestFullscreen) return;
+  askingFullscreen = true;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch (e) {
+    console.warn('전체화면 요청 실패', e);
+  } finally {
+    askingFullscreen = false;
+  }
+}
+
+if (INSTALLED_APP) {
+  // 버튼·입력 칸을 눌렀을 때는 요청하지 않습니다. 전체화면 요청이 '방금 누름' 표시를 써 버려
+  // 파일 고르기 창이나 주소 복사가 막히기 때문입니다.
+  window.addEventListener('pointerup', (e) => {
+    if (isFullscreen()) return;
+    if (e.target instanceof Element && e.target.closest('button, input, label, select, a, textarea, #drawer, .modal-back, .popover')) return;
+    fillScreen();
+  }, true);
+}
 
 function showFullscreenButton() {
   const b = document.getElementById('page-fullscreen');
@@ -420,10 +451,12 @@ function showFullscreenButton() {
 
 async function toggleFullscreen() {
   try {
-    if (isFullscreen()) {
+    if (INSTALLED_APP) {
+      // 설치 앱에서는 전체화면을 끝내지 않고, 줄어든 화면을 다시 꽉 채우는 데 씁니다
+      if (isFullscreen()) toast('이미 전체화면입니다.');
+      else await fillScreen();
+    } else if (isFullscreen()) {
       await document.exitFullscreen();
-    } else if (window.matchMedia('(display-mode: fullscreen)').matches) {
-      toast('설치한 앱은 이미 전체화면입니다.');
     } else if (document.documentElement.requestFullscreen) {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     } else {
