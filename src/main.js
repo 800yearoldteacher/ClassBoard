@@ -410,8 +410,9 @@ async function pickBackground() {
 /* ---------- 전체화면 ----------
    브라우저 주소창과 상태 표시줄을 숨깁니다.
    태블릿 설치 앱은 설정(display: fullscreen)만으로는 아래에서 쓸어 올린 뒤 화면이 줄어든 채 위에 흰 줄이 남습니다.
-   그래서 설치 앱에서는 페이지 전체화면(requestFullscreen)에 들어가 둡니다. 이 요청은 화면을 누른 직후에만 되므로,
-   전체화면이 아니면 다음에 펜·손가락·마우스를 뗄 때 다시 요청합니다. 페이지 전체화면에 들어가면 display-mode도
+   그때 아래 띠 전체화면 버튼을 누르면 페이지 전체화면(requestFullscreen)으로 다시 꽉 채웁니다.
+   0.17.3에서는 펜·손가락을 뗄 때마다 저절로 다시 요청했지만, 그때마다 크롬이 '전체 화면을 종료하려면…' 안내를
+   화면 아래에 띄워(페이지에서 끌 수 없음) 0.18.1에서 뺐습니다. 페이지 전체화면에 들어가면 display-mode도
    fullscreen이 되므로, 설치 앱인지는 앱을 열 때 한 번만 판단합니다. */
 function isFullscreen() { return !!document.fullscreenElement; }
 
@@ -430,16 +431,6 @@ async function fillScreen() {
   } finally {
     askingFullscreen = false;
   }
-}
-
-if (INSTALLED_APP) {
-  // 버튼·입력 칸을 눌렀을 때는 요청하지 않습니다. 전체화면 요청이 '방금 누름' 표시를 써 버려
-  // 파일 고르기 창이나 주소 복사가 막히기 때문입니다.
-  window.addEventListener('pointerup', (e) => {
-    if (isFullscreen()) return;
-    if (e.target instanceof Element && e.target.closest('button, input, label, select, a, textarea, #drawer, .modal-back, .popover')) return;
-    fillScreen();
-  }, true);
 }
 
 function showFullscreenButton() {
