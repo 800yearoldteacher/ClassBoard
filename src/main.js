@@ -53,6 +53,7 @@ const tool = { current: 'pen', last: 'pen' };
 /* 설정(태블릿 안 meta 저장소에 보관) */
 const settings = {
   penAfterErase: true,    // 지운 뒤 펜 복귀
+  holdErase: true,        // 꾹 눌러 지우기(펜을 누른 채 0.5초 가만히 있으면 그 획만 지우개)
   lockHash: null,         // 잠금 번호 해시(없으면 잠금 꺼짐)
 };
 function saveSettings() { store.setMeta('settings', { ...settings }).catch(saveError); }
@@ -863,7 +864,7 @@ buildPagebar(document.getElementById('pagebar'), {
 });
 let lastLayout = null;
 const drawer = buildDrawer({
-  onOpen: () => drawer.updateInfo(lastLayout, board, input.stats),
+  onOpen: () => drawer.updateInfo(lastLayout, board),
   onClose: () => { unlocked = false; },
   sections: [
     { title: '자료', items: [
@@ -880,6 +881,8 @@ const drawer = buildDrawer({
       { label: '잠금 번호', toggle: () => !!settings.lockHash, onClick: locked(lockMenu) },
       { label: '지운 뒤 펜 복귀', toggle: () => settings.penAfterErase,
         onClick: locked(toggleSetting('penAfterErase', '한 번 지우면 펜으로 돌아갑니다.', '지운 뒤에도 지우개로 남습니다.')) },
+      { label: '꾹 눌러 지우기', toggle: () => settings.holdErase,
+        onClick: locked(toggleSetting('holdErase', '펜을 누른 채 잠깐 가만히 있으면 지우개가 됩니다.', '꾹 눌러도 지우개가 되지 않습니다.')) },
       { label: '수업 방 다시 만들기', onClick: locked(remakeRoom) },
     ] },
   ],
@@ -900,11 +903,11 @@ const input = attachInput({
   onErase: eraseLasso,
   select: selectHooks,
   usePressure: () => prefs.pressure !== false,
+  holdErase: () => settings.holdErase !== false,
   relay: { begin: share.relayBegin, point: share.relayPoint, end: share.relayEnd },
   onDown: closePopover,
   onCommit(st, box) {
     if (!state.page) { board.restoreRegion(box); return; }   // 아직 불러오는 중
-    const t0 = performance.now();
     const s = { id: crypto.randomUUID(), pageId: state.page.id, seq: ++state.seq, ...st };
     state.strokes.push(s);
     if (s.tool === 'hl') {
@@ -914,7 +917,6 @@ const input = attachInput({
       paintStroke(board.inkCtx, s, board.w, board.h);
       board.restoreRegion(union(box, board.boardBoxToScreen(strokeBounds(s, board.w, board.h))));
     }
-    input.stats.commitMs = performance.now() - t0;
     history.push(state.page.id, { type: 'add', strokes: [s] });
     updateHistoryButtons();
     store.putStroke(toRecord(s)).catch(saveError);
@@ -997,7 +999,7 @@ function applyLayout() {
     refreshPictureForSize().catch(() => {});
   }
   lastLayout = layout;
-  drawer.updateInfo(layout, board, input.stats);
+  drawer.updateInfo(layout, board);
 }
 
 let pending = 0;

@@ -100,7 +100,7 @@ export function buildDrawer({ sections, onOpen = () => {}, onClose = () => {} })
   return {
     close,
     refresh,
-    updateInfo(layout, board, stats) {
+    updateInfo(layout, board) {
       if (!layout) return;
       const mode = DISPLAY_MODES.find(([m]) => window.matchMedia(`(display-mode: ${m})`).matches);
       const dpr = window.devicePixelRatio || 1;
@@ -111,10 +111,6 @@ export function buildDrawer({ sections, onOpen = () => {}, onClose = () => {} })
         ['아래 띠', `${layout.bottom}px`],
         ['표시 방식', mode ? mode[1] : '알 수 없음'],
         ['저지연 화면', board.lowLatency ? '적용됨(불투명)' : '적용 안 됨'],
-        ['펜 처리 시간', stats && stats.lastEvents
-          ? `움직일 때 평균 ${stats.lastAvg.toFixed(2)}ms · 최대 ${stats.lastMax.toFixed(1)}ms · 뗄 때 ${(stats.commitMs || 0).toFixed(1)}ms (마지막 선, ${stats.lastEvents}회)`
-          : '아직 없음(선을 하나 그은 뒤 다시 엽니다)'],
-        ['펜 버튼 신호', (stats && stats.penLog.length) ? stats.penLog.join('\n') : '감지 안 됨(버튼을 누르거나 지우개 끝으로 대 본 뒤 다시 엽니다)'],
         ['판', `${__APP_VERSION__} · ${new Date(__BUILD_TIME__).toLocaleString('ko-KR')}`],
       ];
       const dl = document.getElementById('screen-info');
@@ -122,7 +118,6 @@ export function buildDrawer({ sections, onOpen = () => {}, onClose = () => {} })
       for (const [k, v] of rows) {
         const dt = document.createElement('dt'); dt.textContent = k;
         const dd = document.createElement('dd'); dd.textContent = v;
-        dd.style.whiteSpace = 'pre-line';   // 펜 버튼 신호는 여러 줄입니다
         dl.append(dt, dd);
       }
     },

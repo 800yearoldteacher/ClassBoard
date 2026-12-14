@@ -19,8 +19,11 @@
      0.17.0에서는 '종류 모름' 메뉴 열기 신호(contextmenu)를 버튼으로 보고 지우개를 켰지만, 0.17.1 기록에서
      버튼을 눌러도 이 신호가 오지 않아, 펜을 가만히 대고 있을 때의 길게 누르기 신호로 판단하고 0.17.2에서 뺐습니다.
      (그대로 두면 펜을 멈췄다 뗀 뒤 3초 안에 쓴 글씨가 지우개가 될 수 있었습니다.)
-   - 펜·마우스·손가락의 대기·떼기·취소와 메뉴 열기 신호는 기록만 해서
-     최근 12개까지 stats.penLog에 남겨 화면 정보 '펜 버튼 신호'에 보여 줍니다. */
+   꾹 눌러 지우기(0.18.0)
+   - 펜(또는 마우스)으로 선을 긋기 시작한 자리에서 HOLD_MOVE 안쪽으로만 움직이며 HOLD_MS 동안 누르고 있으면,
+     그 획이 고리 지우개로 바뀝니다. 누른 자리에 찍힌 점은 지우고 빨간 원을 보여 주며, 펜을 떼면 원래 도구로 돌아옵니다.
+   - 획을 시작할 때만 봅니다. 한 번 HOLD_MOVE 넘게 움직이면 그 획에서는 다시 보지 않으므로,
+     글씨를 쓰다가 펜을 멈추고 생각해도 지우개가 되지 않습니다. */
 
 import { previewWidth, previewColor } from './ink.js';
 import { baseColor } from './backgrounds.js';
@@ -30,45 +33,21 @@ const PRESSURE_SMOOTH = 0.35;   // 새 필압을 얼마나 반영할지(작을�
 const PRESSURE_MIN = 0.15;      // 이보다 약하게 눌러도 이 필압으로 그립니다
 const LASSO_COLOR = { erase: '#ff6b6b', pick: '#5aa9ff' };
 
+const HOLD_MS = 500;            // 이만큼 누르고 있으면 지우개로 바꿉니다(밀리초)
+const HOLD_MOVE = 8;            // 누른 자리에서 이만큼(CSS 화소) 넘게 움직이면 꾹 누르기로 보지 않습니다
+const HOLD_RING = 14;           // 지우개로 바뀐 자리에 보여 줄 빨간 원의 반지름(CSS 화소)
+
 const NO_RELAY = { begin() {}, point() {}, end() {} };
-const LOG_MAX = 12;
 
 /* 펜 옆 버튼을 누르고 있거나 지우개 끝인지 */
 const isPenButton = (e) => e.pointerType === 'pen' && ((e.buttons & 2) !== 0 || e.button === 2);
 const isEraserTip = (e) => e.pointerType === 'pen' && ((e.buttons & 32) !== 0 || e.button === 5);
 
 /* relay: 긋고 있는 선·레이저를 교실 PC로 실시간 보내는 곳(share.js). 공유를 끄면 아무것도 하지 않습니다. */
-export function attachInput({ host, board, laser, getMode, getStyle, onCommit, onErase, onDown, select, usePressure = () => true, relay = NO_RELAY }) {
+/* holdErase: 꾹 눌러 지우기를 쓸지(설정). */
+export function attachInput({ host, board, laser, getMode, getStyle, onCommit, onErase, onDown, select, usePressure = () => true, holdErase = () => true, relay = NO_RELAY }) {
   let active = null;
   let rect = null;
-
-  /* 처리 시간 기록(화면 정보에 표시). 펜이 움직일 때 한 번 처리하는 데 걸린 시간입니다. */
-  const stats = { count: 0, total: 0, max: 0, lastAvg: 0, lastMax: 0, lastEvents: 0, commitMs: 0, penLog: [] };
-
-  /* 펜 버튼 신호 기록(최근 것이 위). 보통 펜 끝(button -1·0, buttons 0·1)은 남기지 않습니다. */
-  function log(text) {
-    const d = new Date();
-    const p2 = (n) => String(n).padStart(2, '0');
-    const t = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p2(Math.floor(d.getMilliseconds() / 10))}`;
-    const pen = active ? `펜 댐(${active.mode})` : '펜 뗌';
-    stats.penLog.unshift(`${t} ${text} · ${pen}`);
-    stats.penLog.length = Math.min(stats.penLog.length, LOG_MAX);
-  }
-  const KIND = { pen: '펜', mouse: '마우스', touch: '손가락' };
-  const EVT = { pointerdown: '대기', pointerup: '떼기', pointercancel: '취소', pointermove: '움직임' };
-  function noteSignal(e) {
-    // 움직임은 너무 많아 보통 펜 끝·손가락은 남기지 않고, 다른 버튼 값이 있을 때만 남깁니다
-    if (e.type === 'pointermove' && ((e.buttons & ~1) === 0 || e.pointerType === 'touch')) return;
-    const what = isEraserTip(e) ? ' 지우개 끝' : isPenButton(e) ? ' 옆 버튼' : '';
-    log(`${KIND[e.pointerType] || e.pointerType || '종류 모름'} ${EVT[e.type]}${what} (button ${e.button}, buttons ${e.buttons})`);
-  }
-  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) host.addEventListener(t, noteSignal, true);
-
-  // 메뉴 열기·보조 클릭·키 신호는 기록만 합니다(메뉴 열기를 막는 일은 main.js가 합니다)
-  document.addEventListener('contextmenu', (e) => log(`메뉴 열기 신호 (종류 ${e.pointerType || '모름'})`));
-  // 버튼이 다른 모양으로 들어오는 경우도 기록만 해 둡니다
-  document.addEventListener('auxclick', (e) => log(`보조 클릭 (종류 ${e.pointerType || '모름'}, button ${e.button})`));
-  document.addEventListener('keydown', (e) => log(`키 신호 (${e.key})`));
 
   /* 화면 위치 → 칠판 기준 비율 좌표(확대 상태를 거꾸로 풀어 줍니다) */
   function toPt(ev) {
@@ -134,7 +113,42 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     a.pts.push(q);
   }
 
+  /* 누른 자리에서 멀리 움직이면 이 획에서는 꾹 누르기를 더 보지 않습니다. */
+  function checkHold(ev) {
+    const h = active.hold;
+    if (h && Math.hypot(ev.clientX - h.x, ev.clientY - h.y) > HOLD_MOVE) stopHold(active);
+  }
+  function stopHold(a) {
+    if (!a || !a.hold) return;
+    clearTimeout(a.hold.timer);
+    a.hold = null;
+  }
+
+  /* 꾹 누른 채 HOLD_MS가 지나면: 찍힌 점을 지우고, 이 획을 그 자리에서 시작하는 고리 지우개로 바꿉니다. */
+  function holdToErase() {
+    const a = active;
+    if (!a || !a.hold) return;
+    const q = a.pts.length ? a.pts[a.pts.length - 1] : a.hold.q;
+    a.hold = null;
+    board.restoreRegion(a.box);
+    relay.end();   // 교실 PC로 보내던 점도 지웁니다
+    Object.assign(a, { mode: 'erase', temp: true, pts: [], zeros: [], box: null, len: 0 });
+    // 지우개로 바뀐 것을 알리는 빨간 원(펜을 떼면 고리 자국과 함께 지워집니다)
+    const s = board.toScreen(q[0], q[1]);
+    const ctx = board.liveCtx;
+    ctx.setLineDash([]);
+    ctx.strokeStyle = LASSO_COLOR.erase;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(s[0], s[1], HOLD_RING, 0, Math.PI * 2);
+    ctx.stroke();
+    growBox(a, s, s, HOLD_RING * 2);
+    drawTo(q);
+    try { navigator.vibrate?.(30); } catch (_) { /* 진동이 없는 기기 */ }
+  }
+
   function addPoint(ev) {
+    if (active.hold) checkHold(ev);
     if (ev.pointerType === 'pen' && ev.pressure === 0) { active.zeros.push(toPt(ev)); return; }
     const q = toPt(ev);
     if (active.mode === 'laser') { laser.add(q); active.pts.push(q); relay.point(q); return; }
@@ -145,6 +159,7 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
 
   function cancel() {
     if (!active) return;
+    stopHold(active);
     if (active.mode === 'laser') laser.end();
     else if (active.mode === 'move') select.end(true);
     else board.restoreRegion(active.box);
@@ -164,9 +179,8 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     active = {
       pid: e.pointerId, type: e.pointerType, mode, st, temp,
       color: previewColor(st, baseColor(board.background)),
-      pts: [], zeros: [], box: null, len: 0, p: null,
+      pts: [], zeros: [], box: null, len: 0, p: null, hold: null,
     };
-    stats.count = 0; stats.total = 0; stats.max = 0;
     if (mode === 'laser') {
       const q = toPt(e);
       active.pts.push(q);
@@ -184,7 +198,11 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
         drawTo(q);
       }
     } else {
-      if (mode === 'draw') relay.begin('draw', st);
+      if (mode === 'draw') {
+        relay.begin('draw', st);
+        // 꾹 눌러 지우기: 누른 자리와 시각을 기억해 두고, 움직이지 않은 채 HOLD_MS가 지나면 지우개로 바꿉니다
+        if (holdErase()) active.hold = { x: e.clientX, y: e.clientY, q: toPt(e), timer: setTimeout(holdToErase, HOLD_MS) };
+      }
       addPoint(e);
     }
     try { host.setPointerCapture(e.pointerId); } catch (_) { /* 가짜 입력으로 시험할 때 */ }
@@ -193,7 +211,6 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
 
   host.addEventListener('pointermove', (e) => {
     if (!active || e.pointerId !== active.pid) return;
-    const t0 = performance.now();
     let list = [];
     if (typeof e.getCoalescedEvents === 'function') {
       try { list = e.getCoalescedEvents(); } catch (_) { list = []; }
@@ -205,8 +222,6 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     } else {
       for (const ev of (list.length ? list : [e])) addPoint(ev);
     }
-    const dt = performance.now() - t0;
-    stats.count += 1; stats.total += dt; if (dt > stats.max) stats.max = dt;
   });
 
   function finish(e, cancelled) {
@@ -214,11 +229,7 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     if (cancelled) { cancel(); return; }
     const a = active;
     active = null;
-    if (stats.count) {
-      stats.lastAvg = stats.total / stats.count;
-      stats.lastMax = stats.max;
-      stats.lastEvents = stats.count;
-    }
+    stopHold(a);
     if (a.mode === 'laser') { laser.end(); relay.end(); return; }
     if (a.mode === 'erase') { onErase(a.pts, a.box, a.temp); return; }
     if (a.mode === 'move') { select.end(false); return; }
@@ -236,6 +247,5 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
 
   return {
     get drawing() { return !!active; },
-    stats,
   };
 }
