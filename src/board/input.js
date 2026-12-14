@@ -11,14 +11,18 @@
    - erase: 빨간 점선 고리. 펜을 떼면 main.js가 고리 안의 선을 지웁니다.
    - laser: 레이저 잔상(진행 중 층에는 그리지 않습니다)
    - select: 선택 상자 안을 누르면 옮기기(move), 밖을 누르면 파란 점선 고리로 묶기(pick)
-   펜 버튼·지우개 끝(0.16.0)
-   - S펜 버튼을 누른 채 대거나 지우개 끝으로 대면, 지금 도구와 상관없이 그 획만 고리 지우개(erase)가 됩니다.
-     펜을 대는 순간의 버튼 상태로 정하고, 긋는 중간에 버튼을 눌러도 바꾸지 않습니다.
-   - 웹 표준(Pointer Events)에서 펜 옆 버튼은 button 2·buttons 2, 지우개 끝은 button 5·buttons 32입니다.
+   지우개 끝(0.16.0)
+   - 지우개 끝으로 대면, 지금 도구와 상관없이 그 획만 고리 지우개(erase)가 됩니다.
+     펜을 대는 순간의 상태로 정합니다. 웹 표준(Pointer Events)에서 지우개 끝은 button 5·buttons 32입니다.
    - 갤럭시탭 S11의 S펜 버튼은 브라우저에 신호가 오지 않습니다(0-A, 0.16.0, 0.17.1 시험). 에어 커맨드를 끌 수 없습니다.
      0.17.0에서는 '종류 모름' 메뉴 열기 신호(contextmenu)를 버튼으로 보고 지우개를 켰지만, 0.17.1 기록에서
      버튼을 눌러도 이 신호가 오지 않아, 펜을 가만히 대고 있을 때의 길게 누르기 신호로 판단하고 0.17.2에서 뺐습니다.
      (그대로 두면 펜을 멈췄다 뗀 뒤 3초 안에 쓴 글씨가 지우개가 될 수 있었습니다.)
+   S펜 버튼을 누른 채 쓰기(0.18.2)
+   - 버튼을 누른 채 쓰면 지우개도 펜도 되지 않았습니다. 버튼 신호가 펜 옆 버튼(button 2·buttons 2)으로 오든,
+     마우스 오른쪽 버튼으로 오든 보통 펜 선으로 그립니다(버튼으로 지우개를 켜지 않습니다).
+   - 펜을 대는 신호(pointerdown) 없이 누른 채 움직이는 신호만 와도 그 자리부터 선을 시작합니다.
+   - 긋던 펜 선이 '입력 취소'(pointercancel)되면 버리지 않고 그때까지 그은 선을 남깁니다.
    꾹 눌러 지우기(0.18.0)
    - 펜(또는 마우스)으로 선을 긋기 시작한 자리에서 HOLD_MOVE 안쪽으로만 움직이며 HOLD_MS 동안 누르고 있으면,
      그 획이 고리 지우개로 바뀝니다. 누른 자리에 찍힌 점은 지우고 빨간 원을 보여 주며, 펜을 떼면 원래 도구로 돌아옵니다.
@@ -39,8 +43,7 @@ const HOLD_RING = 14;           // 지우개로 바뀐 자리에 보여 줄 빨�
 
 const NO_RELAY = { begin() {}, point() {}, end() {} };
 
-/* 펜 옆 버튼을 누르고 있거나 지우개 끝인지 */
-const isPenButton = (e) => e.pointerType === 'pen' && ((e.buttons & 2) !== 0 || e.button === 2);
+/* 지우개 끝인지 */
 const isEraserTip = (e) => e.pointerType === 'pen' && ((e.buttons & 32) !== 0 || e.button === 5);
 
 /* relay: 긋고 있는 선·레이저를 교실 PC로 실시간 보내는 곳(share.js). 공유를 끄면 아무것도 하지 않습니다. */
@@ -168,12 +171,22 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
   }
 
   host.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // 마우스는 왼쪽 버튼과, S펜 버튼이 오른쪽 버튼으로 들어올 때를 생각해 오른쪽 버튼으로도 씁니다
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
     onDown();
     if (e.pointerType === 'touch') return;   // 손가락·손바닥으로는 그리지 않습니다
+    begin(e);
+  });
+
+  /* 펜을 대는 신호 없이 누른 채 움직이는 신호만 올 때(S펜 버튼을 누른 채 쓸 때 등) 선을 시작해도 되는지.
+     펜은 닿아 있으면(buttons가 0이 아님), 마우스는 오른쪽 버튼을 누르고 있을 때만입니다. */
+  const pressedMove = (e) =>
+    (e.pointerType === 'pen' && e.buttons !== 0) || (e.pointerType === 'mouse' && (e.buttons & 2) !== 0);
+
+  function begin(e) {
     if (active) return;
     rect = host.getBoundingClientRect();
-    const temp = isPenButton(e) || isEraserTip(e);   // 이 획만 고리 지우개
+    const temp = isEraserTip(e);   // 이 획만 고리 지우개
     const mode = temp ? 'erase' : getMode();
     const st = getStyle(e.pointerType);
     active = {
@@ -207,9 +220,10 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     }
     try { host.setPointerCapture(e.pointerId); } catch (_) { /* 가짜 입력으로 시험할 때 */ }
     e.preventDefault();
-  });
+  }
 
   host.addEventListener('pointermove', (e) => {
+    if (!active && pressedMove(e)) { onDown(); begin(e); return; }
     if (!active || e.pointerId !== active.pid) return;
     let list = [];
     if (typeof e.getCoalescedEvents === 'function') {
@@ -226,7 +240,8 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
 
   function finish(e, cancelled) {
     if (!active || e.pointerId !== active.pid) return;
-    if (cancelled) { cancel(); return; }
+    // 펜·마우스 선이 취소되면 그때까지 그은 선을 남깁니다(지우개·선택·레이저는 취소합니다)
+    if (cancelled && !(active.mode === 'draw' && active.pts.length)) { cancel(); return; }
     const a = active;
     active = null;
     stopHold(a);
