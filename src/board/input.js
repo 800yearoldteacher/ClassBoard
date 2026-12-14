@@ -25,7 +25,8 @@
    - 긋던 펜 선이 '입력 취소'(pointercancel)되면 버리지 않고 그때까지 그은 선을 남깁니다.
    꾹 눌러 지우기(0.18.0)
    - 펜(또는 마우스)으로 선을 긋기 시작한 자리에서 HOLD_MOVE 안쪽으로만 움직이며 HOLD_MS 동안 누르고 있으면,
-     그 획이 고리 지우개로 바뀝니다. 누른 자리에 찍힌 점은 지우고 빨간 원을 보여 주며, 펜을 떼면 원래 도구로 돌아옵니다.
+     그 획이 고리 지우개로 바뀝니다. 누른 자리에 찍힌 점은 지우고 그 자리부터 빨간 점선 고리를 그리며, 펜을 떼면 원래 도구로 돌아옵니다.
+     (0.18.0의 빨간 원 표시는 사용자 의견으로 0.18.3에서 뺐습니다.)
    - 획을 시작할 때만 봅니다. 한 번 HOLD_MOVE 넘게 움직이면 그 획에서는 다시 보지 않으므로,
      글씨를 쓰다가 펜을 멈추고 생각해도 지우개가 되지 않습니다. */
 
@@ -39,7 +40,6 @@ const LASSO_COLOR = { erase: '#ff6b6b', pick: '#5aa9ff' };
 
 const HOLD_MS = 500;            // 이만큼 누르고 있으면 지우개로 바꿉니다(밀리초)
 const HOLD_MOVE = 8;            // 누른 자리에서 이만큼(CSS 화소) 넘게 움직이면 꾹 누르기로 보지 않습니다
-const HOLD_RING = 14;           // 지우개로 바뀐 자리에 보여 줄 빨간 원의 반지름(CSS 화소)
 
 const NO_RELAY = { begin() {}, point() {}, end() {} };
 
@@ -136,17 +136,7 @@ export function attachInput({ host, board, laser, getMode, getStyle, onCommit, o
     board.restoreRegion(a.box);
     relay.end();   // 교실 PC로 보내던 점도 지웁니다
     Object.assign(a, { mode: 'erase', temp: true, pts: [], zeros: [], box: null, len: 0 });
-    // 지우개로 바뀐 것을 알리는 빨간 원(펜을 떼면 고리 자국과 함께 지워집니다)
-    const s = board.toScreen(q[0], q[1]);
-    const ctx = board.liveCtx;
-    ctx.setLineDash([]);
-    ctx.strokeStyle = LASSO_COLOR.erase;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(s[0], s[1], HOLD_RING, 0, Math.PI * 2);
-    ctx.stroke();
-    growBox(a, s, s, HOLD_RING * 2);
-    drawTo(q);
+    drawTo(q);   // 이 자리부터 빨간 점선 고리를 그립니다
     try { navigator.vibrate?.(30); } catch (_) { /* 진동이 없는 기기 */ }
   }
 
